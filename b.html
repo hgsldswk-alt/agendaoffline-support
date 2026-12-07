@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agenda · Horários</title>
+<style>
+  :root { --rose:#E84A7F; --teal:#00C2C7; --cream:#FFF7F2; --ink:#2B2B2B; --muted:#8E8E93; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system, system-ui, sans-serif; background:var(--cream); color:var(--ink); }
+  main { max-width:520px; margin:0 auto; padding:20px 16px 120px; }
+  h1 { font-size:26px; margin:8px 0 2px; }
+  .sub { color:var(--muted); margin:0 0 18px; }
+  .card { background:#fff; border-radius:18px; padding:14px 16px; margin-bottom:14px; box-shadow:0 3px 10px rgba(0,0,0,.05); }
+  h2 { font-size:15px; margin:0 0 10px; color:var(--rose); text-transform:uppercase; letter-spacing:.04em; }
+  label.svc { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid #f1e6e0; }
+  label.svc:last-child { border-bottom:0; }
+  label.svc span.p { margin-left:auto; font-weight:600; }
+  .day { font-weight:600; margin:12px 0 6px; }
+  .times { display:flex; flex-wrap:wrap; gap:8px; }
+  .times button { border:1.5px solid #e9d3da; background:#fff; border-radius:999px; padding:8px 14px; font-size:15px; font-variant-numeric:tabular-nums; }
+  .times button.on { background:var(--rose); color:#fff; border-color:var(--rose); }
+  input[type=text] { width:100%; font-size:17px; padding:12px; border-radius:12px; border:1.5px solid #e9d3da; }
+  .bar { position:fixed; left:0; right:0; bottom:0; background:#fff; padding:12px 16px calc(12px + env(safe-area-inset-bottom)); box-shadow:0 -4px 14px rgba(0,0,0,.06); }
+  .bar button { width:100%; max-width:520px; display:block; margin:0 auto; background:#25D366; color:#fff; border:0; border-radius:14px; font-size:17px; font-weight:600; padding:15px; }
+  .bar button:disabled { background:#c9c9cf; }
+  .sum { text-align:center; color:var(--muted); font-size:13px; margin-bottom:8px; }
+  .empty { color:var(--muted); }
+  footer { color:var(--muted); font-size:12px; text-align:center; margin-top:24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="biz">Agenda</h1>
+  <p class="sub" id="lead"></p>
+  <div class="card"><h2 id="t-svc"></h2><div id="svcs"></div></div>
+  <div class="card"><h2 id="t-time"></h2><div id="days"></div></div>
+  <div class="card"><h2 id="t-name"></h2><input type="text" id="name" autocomplete="name"></div>
+  <footer id="foot"></footer>
+</main>
+<div class="bar"><div class="sum" id="sum"></div><button id="send" disabled></button></div>
+<script>
+const TX = {
+  pt: { lead:"Escolha o serviço e um horário livre. O pedido vai pelo WhatsApp e só vale depois que ela confirmar.", svc:"Serviços", time:"Horários livres", name:"Seu nome", send:"Pedir pelo WhatsApp", none:"Sem horários livres para esses serviços. Peça um link novo.", bad:"Link incompleto. Peça um link novo.", msg:"Oi! Quero agendar {s} em {d} às {h}. Meu nome: {n}", foot:"Feito com Agenda Offline · sem cadastro", old:"Este link pode estar desatualizado: confirme o horário pelo WhatsApp." },
+  en: { lead:"Pick a service and an open time. The request goes by WhatsApp and only counts once it's confirmed.", svc:"Services", time:"Open times", name:"Your name", send:"Request on WhatsApp", none:"No open times for these services. Ask for a new link.", bad:"This link is incomplete. Ask for a new one.", msg:"Hi! I'd like {s} on {d} at {h}. My name: {n}", foot:"Made with Agenda Offline · no sign-up", old:"This link may be out of date: confirm the time on WhatsApp." },
+  es: { lead:"Elige el servicio y un horario libre. La solicitud va por WhatsApp y vale cuando te confirmen.", svc:"Servicios", time:"Horarios libres", name:"Tu nombre", send:"Pedir por WhatsApp", none:"No hay horarios libres para estos servicios. Pide un enlace nuevo.", bad:"Enlace incompleto. Pide uno nuevo.", msg:"¡Hola! Quiero {s} el {d} a las {h}. Mi nombre: {n}", foot:"Hecho con Agenda Offline · sin registro", old:"Este enlace puede estar desactualizado: confirma la hora por WhatsApp." }
+};
+function unpack(s){ s=s.replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4) s+='='; const bin=atob(s); const bytes=Uint8Array.from(bin,c=>c.charCodeAt(0)); return JSON.parse(new TextDecoder().decode(bytes)); }
+function pack(o){ const bytes=new TextEncoder().encode(JSON.stringify(o)); let bin=''; bytes.forEach(b=>bin+=String.fromCharCode(b)); return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
+let P=null; try { P=unpack(location.hash.slice(1)); } catch(e) {}
+const lang=(P&&P.l)||(navigator.language||'pt').slice(0,2); const T=TX[lang]||TX.pt; document.documentElement.lang=lang;
+const $=id=>document.getElementById(id);
+$('lead').textContent=T.lead; $('t-svc').textContent=T.svc; $('t-time').textContent=T.time; $('t-name').textContent=T.name; $('send').textContent=T.send; $('foot').textContent=T.foot;
+const money=v=>new Intl.NumberFormat(lang==='pt'?'pt-BR':lang,{style:'currency',currency:lang==='pt'?'BRL':(lang==='es'?'EUR':'USD'),maximumFractionDigits:v%1?2:0}).format(v).replace(/^€/,'');
+let picked=new Set(), time=null;
+if(!P||!Array.isArray(P.s)||!Array.isArray(P.t)){ $('days').innerHTML='<p class="empty">'+T.bad+'</p>'; }
+else {
+  if(P.b) { $('biz').textContent=P.b; document.title=P.b; }
+  const now=Date.now()/60000; P.t=P.t.filter(t=>t>now);
+  if(!P.t.length) $('lead').textContent=T.old;
+  const shortest=Math.min(...P.s.map(x=>x.m)); const diffs=P.t.slice(1).map((t,i)=>t-P.t[i]).filter(d=>d>0); const step=diffs.length?Math.min(...diffs):15;
+  P.s.forEach((s,i)=>{ const l=document.createElement('label'); l.className='svc'; l.innerHTML='<input type="checkbox"> <span></span><span class="p"></span>'; l.querySelector('span').textContent=s.n+' · '+s.m+' min'; l.querySelector('.p').textContent=money(s.p); l.querySelector('input').onchange=e=>{ e.target.checked?picked.add(i):picked.delete(i); time=null; draw(); }; $('svcs').appendChild(l); });
+  const set=new Set(P.t);
+  function fits(t,m){ for(let k=step;k<=m-shortest;k+=step){ if(!set.has(t+k)) return false; } return true; }
+  window.draw=function(){
+    const m=[...picked].reduce((a,i)=>a+P.s[i].m,0)||shortest;
+    const ok=P.t.filter(t=>fits(t,m)); const box=$('days'); box.innerHTML='';
+    if(!ok.length){ box.innerHTML='<p class="empty">'+T.none+'</p>'; }
+    const byDay={}; ok.forEach(t=>{ const d=new Date(t*60000); const k=d.toLocaleDateString(lang,{weekday:'short',day:'numeric',month:'short'}); (byDay[k]=byDay[k]||[]).push(t); });
+    Object.entries(byDay).forEach(([k,ts])=>{ const h=document.createElement('div'); h.className='day'; h.textContent=k; box.appendChild(h); const w=document.createElement('div'); w.className='times'; ts.forEach(t=>{ const b=document.createElement('button'); b.textContent=new Date(t*60000).toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit'}); if(t===time) b.className='on'; b.onclick=()=>{ time=t; draw(); }; w.appendChild(b); }); box.appendChild(w); });
+    const total=[...picked].reduce((a,i)=>a+P.s[i].p,0);
+    $('sum').textContent=picked.size?(m+' min · '+money(total)):'';
+    $('send').disabled=!(picked.size&&time&&$('name').value.trim());
+  };
+  $('name').oninput=()=>draw(); draw();
+  $('send').onclick=()=>{
+    const idx=[...picked]; const sv=idx.map(i=>P.s[i].n); const m=idx.reduce((a,i)=>a+P.s[i].m,0); const p=idx.reduce((a,i)=>a+P.s[i].p,0); const n=$('name').value.trim();
+    const d=new Date(time*60000);
+    const text=T.msg.replace('{s}',sv.join(' + ')).replace('{d}',d.toLocaleDateString(lang,{weekday:'long',day:'numeric',month:'long'})).replace('{h}',d.toLocaleTimeString(lang,{hour:'2-digit',minute:'2-digit'})).replace('{n}',n)
+      +'\n\nAGD1:'+pack({n:n,s:idx,t:time,sv:sv,m:m,p:p});
+    const phone=(P.w||'').replace(/\D/g,'');
+    location.href='https://wa.me/'+phone+'?text='+encodeURIComponent(text);
+  };
+}
+</script>
+</body>
+</html>
